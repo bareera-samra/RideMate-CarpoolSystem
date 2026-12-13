@@ -1,10 +1,10 @@
-
 #include <stdio.h>
 #include <string.h>
 
-// Maximum number of users and rides
+// Maximum number of users, rides, and bookings
 #define MAX_USERS 100
 #define MAX_RIDES 100
+#define MAX_BOOKINGS 200
 
 // Area names used in RideMate
 char areas[8][20] = {
@@ -59,8 +59,22 @@ struct Ride
 };
 
 struct Ride rides[MAX_RIDES];
-
 int rideCount = 0;
+
+// Structure to store passenger bookings (Misbah's module)
+struct Booking
+{
+    int bookingID;
+    int rideID;
+    int passengerID; // Index in users[]
+    int seatsBooked;
+    float totalFare;
+    int status; // 1 = Active, 0 = Cancelled
+};
+
+struct Booking bookings[MAX_BOOKINGS];
+int bookingCount = 0;
+
 // Function declarations
 void mainMenu();
 void displayAreas();
@@ -72,6 +86,16 @@ void postRide(int userIndex);
 void viewMyRides(int userIndex);
 void searchRides();
 
+// Misbah's Passengers & Bookings declarations
+void loadBookings();
+void saveBookings();
+void areaOverview();
+void searchRidesFiltered();
+void showPreBookingInfo(int rideIndex);
+void bookSeat(int userIndex);
+void cancelBooking(int userIndex);
+void viewRideHistory(int userIndex);
+
 int main()
 {
     printf("\n====================================\n");
@@ -79,7 +103,9 @@ int main()
     printf("     CARPOOL MANAGEMENT SYSTEM\n");
     printf("====================================\n");
 
+    loadBookings();
     mainMenu();
+    saveBookings();
 
     return 0;
 }
@@ -109,7 +135,6 @@ void mainMenu()
         case 2:
             registerUser();
             break;
-            ;
 
         case 3:
             loginUser();
@@ -359,11 +384,12 @@ void passengerMenu(int userIndex)
 
         printf("Welcome, %s!\n", users[userIndex].name);
 
-        printf("\n1. Search for Rides\n");
-        printf("2. Book a Seat\n");
-        printf("3. Cancel Booking\n");
-        printf("4. View Ride History\n");
-        printf("5. Logout\n");
+        printf("\n1. Search for Rides (Pickup, Destination, Date & Women-Only)\n");
+        printf("2. Area-Based Ride Overview\n");
+        printf("3. Book a Seat\n");
+        printf("4. Cancel Booking\n");
+        printf("5. View My Bookings / Ride History\n");
+        printf("6. Logout\n");
 
         printf("\nEnter your choice: ");
         scanf("%d", &choice);
@@ -371,22 +397,26 @@ void passengerMenu(int userIndex)
         switch (choice)
         {
         case 1:
-            searchRides();
+            searchRidesFiltered();
             break;
 
         case 2:
-            printf("\nBooking feature will be added next.\n");
+            areaOverview();
             break;
 
         case 3:
-            printf("\nBooking cancellation will be added next.\n");
+            bookSeat(userIndex);
             break;
 
         case 4:
-            printf("\nYour ride history will appear here.\n");
+            cancelBooking(userIndex);
             break;
 
         case 5:
+            viewRideHistory(userIndex);
+            break;
+
+        case 6:
             printf("\nLogging out...\n");
             break;
 
@@ -394,13 +424,11 @@ void passengerMenu(int userIndex)
             printf("\nInvalid choice! Try again.\n");
         }
 
-    } while (choice != 5);
+    } while (choice != 6);
 }
 
 void postRide(int userIndex)
 {
-    int i;
-
     // Check if ride limit is reached
     if (rideCount >= MAX_RIDES)
     {
@@ -633,7 +661,7 @@ void searchRides()
             printf("Departure Time: %s\n",
                    rides[i].departureTime);
 
-            printf("Available Seats: %d\n",rides[i].availableSeats);
+            printf("Available Seats: %d\n", rides[i].availableSeats);
 
             printf("Fare per Seat: Rs. %.2f\n",
                    rides[i].farePerSeat);
@@ -655,4 +683,463 @@ void searchRides()
     }
 
     printf("\n====================================\n");
+}
+
+// ============================================================
+//        MISBAH IRFAN - PASSENGERS AND BOOKINGS MODULE
+// ============================================================
+
+// 1. Load bookings from bookings.txt
+void loadBookings()
+{
+    FILE *fp = fopen("bookings.txt", "r");
+    bookingCount = 0;
+
+    if (fp == NULL)
+    {
+        return;
+    }
+
+    while (bookingCount < MAX_BOOKINGS &&
+           fscanf(fp, "%d|%d|%d|%d|%f|%d\n",
+                  &bookings[bookingCount].bookingID,
+                  &bookings[bookingCount].rideID,
+                  &bookings[bookingCount].passengerID,
+                  &bookings[bookingCount].seatsBooked,
+                  &bookings[bookingCount].totalFare,
+                  &bookings[bookingCount].status) == 6)
+    {
+        bookingCount++;
+    }
+
+    fclose(fp);
+}
+
+// 2. Save bookings to bookings.txt
+void saveBookings()
+{
+    FILE *fp = fopen("bookings.txt", "w");
+    int i;
+
+    if (fp == NULL)
+    {
+        printf("\nError: Could not save bookings.txt.\n");
+        return;
+    }
+
+    for (i = 0; i < bookingCount; i++)
+    {
+        fprintf(fp, "%d|%d|%d|%d|%.2f|%d\n",
+                bookings[i].bookingID,
+                bookings[i].rideID,
+                bookings[i].passengerID,
+                bookings[i].seatsBooked,
+                bookings[i].totalFare,
+                bookings[i].status);
+    }
+
+    fclose(fp);
+}
+
+// 3. Area-based ride overview (Pickup -> Destination counts -> View rides)
+void areaOverview()
+{
+    int pickup, destChoice;
+    int i, d;
+    int anyFound = 0;
+
+    printf("\n========== AREA-BASED RIDE OVERVIEW ==========\n");
+    displayAreas();
+
+    printf("\nSelect your Pickup Area number (1-8): ");
+    scanf("%d", &pickup);
+
+    if (pickup < 1 || pickup > 8)
+    {
+        printf("\nInvalid area selected!\n");
+        return;
+    }
+
+    printf("\n--- Available Cars From %s ---\n", areas[pickup - 1]);
+
+    for (d = 1; d <= 8; d++)
+    {
+        if (d == pickup)
+        {
+            continue;
+        }
+
+        int carCount = 0;
+        for (i = 0; i < rideCount; i++)
+        {
+            if (rides[i].pickupArea == pickup &&
+                rides[i].destinationArea == d &&
+                rides[i].availableSeats > 0)
+            {
+                carCount++;
+            }
+        }
+
+        if (carCount > 0)
+        {
+            printf("%d. %s to %s: %d %s\n",
+                   d,
+                   areas[pickup - 1],
+                   areas[d - 1],
+                   carCount,
+                   carCount == 1 ? "car" : "cars");
+            anyFound = 1;
+        }
+    }
+
+    if (anyFound == 0)
+    {
+        printf("\nNo active cars available from %s right now.\n", areas[pickup - 1]);
+        return;
+    }
+
+    printf("\nEnter Destination Area number to view rides (or 0 to go back): ");
+    scanf("%d", &destChoice);
+
+    if (destChoice == 0)
+    {
+        return;
+    }
+
+    if (destChoice < 1 || destChoice > 8 || destChoice == pickup)
+    {
+        printf("\nInvalid destination area!\n");
+        return;
+    }
+
+    printf("\n--- Rides from %s to %s ---\n", areas[pickup - 1], areas[destChoice - 1]);
+    int rideFound = 0;
+
+    for (i = 0; i < rideCount; i++)
+    {
+        if (rides[i].pickupArea == pickup &&
+            rides[i].destinationArea == destChoice &&
+            rides[i].availableSeats > 0)
+        {
+            int dIdx = rides[i].driverID;
+            rideFound = 1;
+
+            printf("\n----------------------------\n");
+            printf("Ride ID         : %d\n", rides[i].rideID);
+            printf("Driver          : %s\n", users[dIdx].name);
+            printf("Date & Time     : %s at %s\n", rides[i].date, rides[i].departureTime);
+            printf("Available Seats : %d\n", rides[i].availableSeats);
+            printf("Fare per Seat   : Rs. %.2f\n", rides[i].farePerSeat);
+            printf("Women Only      : %s\n", rides[i].womenOnly == 1 ? "Yes" : "No");
+        }
+    }
+
+    if (rideFound == 0)
+    {
+        printf("\nNo rides available on this route.\n");
+    }
+}
+
+// 4. Search rides by pickup, destination, date, and women-only filter
+void searchRidesFiltered()
+{
+    int pickup, destination, womenFilter;
+    char dateFilter[20];
+    int i;
+    int found = 0;
+
+    printf("\n========== SEARCH RIDES ==========\n");
+    displayAreas();
+
+    printf("\nEnter pickup area number (1-8, or 0 for any): ");
+    scanf("%d", &pickup);
+
+    printf("Enter destination area number (1-8, or 0 for any): ");
+    scanf("%d", &destination);
+
+    printf("Enter date (DD/MM/YYYY) or '0' for any: ");
+    scanf(" %19s", dateFilter);
+
+    printf("Women-only rides only? (1 = Yes, 0 = All rides): ");
+    scanf("%d", &womenFilter);
+
+    if ((pickup != 0 && (pickup < 1 || pickup > 8)) ||
+        (destination != 0 && (destination < 1 || destination > 8)))
+    {
+        printf("\nInvalid area number selected!\n");
+        return;
+    }
+
+    if (pickup != 0 && destination != 0 && pickup == destination)
+    {
+        printf("\nPickup and destination cannot be the same!\n");
+        return;
+    }
+
+    if (womenFilter != 0 && womenFilter != 1)
+    {
+        printf("\nInvalid women-only filter choice!\n");
+        return;
+    }
+
+    printf("\n========== MATCHING RIDES ==========\n");
+
+    for (i = 0; i < rideCount; i++)
+    {
+        if (rides[i].availableSeats <= 0)
+        {
+            continue;
+        }
+        if (pickup != 0 && rides[i].pickupArea != pickup)
+        {
+            continue;
+        }
+        if (destination != 0 && rides[i].destinationArea != destination)
+        {
+            continue;
+        }
+        if (strcmp(dateFilter, "0") != 0 && strcmp(rides[i].date, dateFilter) != 0)
+        {
+            continue;
+        }
+        if (womenFilter == 1 && rides[i].womenOnly != 1)
+        {
+            continue;
+        }
+
+        found = 1;
+        int dIdx = rides[i].driverID;
+
+        printf("\n----------------------------\n");
+        printf("Ride ID         : %d\n", rides[i].rideID);
+        printf("Driver          : %s\n", users[dIdx].name);
+        printf("Route           : %s -> %s\n",
+               areas[rides[i].pickupArea - 1],
+               areas[rides[i].destinationArea - 1]);
+        printf("Date            : %s\n", rides[i].date);
+        printf("Departure Time  : %s\n", rides[i].departureTime);
+        printf("Available Seats : %d\n", rides[i].availableSeats);
+        printf("Fare per Seat   : Rs. %.2f\n", rides[i].farePerSeat);
+        printf("Women Only      : %s\n", rides[i].womenOnly == 1 ? "Yes" : "No");
+    }
+
+    if (found == 0)
+    {
+        printf("\nSorry! No matching rides found.\n");
+    }
+
+    printf("\n====================================\n");
+}
+
+// 5. Pre-booking safety info (driver name, car model, plate, booked passengers)
+void showPreBookingInfo(int rideIndex)
+{
+    int dIdx = rides[rideIndex].driverID;
+    int rideId = rides[rideIndex].rideID;
+    int i;
+    int bookedPassengers = 0;
+    int bookedSeatsTotal = 0;
+
+    printf("\n========== PRE-BOOKING SAFETY INFO ==========\n");
+    printf("Driver Name   : %s\n", users[dIdx].name);
+    printf("Car Model     : %s\n", users[dIdx].carModel);
+    printf("Car Plate     : %s\n", users[dIdx].carPlate);
+    printf("Passengers Already Booked:\n");
+
+    for (i = 0; i < bookingCount; i++)
+    {
+        if (bookings[i].rideID == rideId && bookings[i].status == 1)
+        {
+            printf("  - %s (%d %s)\n",
+                   users[bookings[i].passengerID].name,
+                   bookings[i].seatsBooked,
+                   bookings[i].seatsBooked == 1 ? "seat" : "seats");
+            bookedPassengers++;
+            bookedSeatsTotal += bookings[i].seatsBooked;
+        }
+    }
+
+    if (bookedPassengers == 0)
+    {
+        printf("  None yet (0 passengers booked)\n");
+    }
+    else
+    {
+        printf("Total Already Booked: %d passenger(s) (%d seat(s))\n",
+               bookedPassengers, bookedSeatsTotal);
+    }
+
+    printf("=============================================\n");
+}
+
+// 6. Book seats (prevents overbooking, confirms with emergency contact)
+void bookSeat(int userIndex)
+{
+    int targetRideID, seatsWanted, confirm;
+    int i;
+    int rideIndex = -1;
+
+    if (bookingCount >= MAX_BOOKINGS)
+    {
+        printf("\nBooking limit reached!\n");
+        return;
+    }
+
+    printf("\n========== BOOK A SEAT ==========\n");
+    printf("Enter Ride ID to book: ");
+    scanf("%d", &targetRideID);
+
+    for (i = 0; i < rideCount; i++)
+    {
+        if (rides[i].rideID == targetRideID)
+        {
+            rideIndex = i;
+            break;
+        }
+    }
+
+    if (rideIndex == -1)
+    {
+        printf("\nRide ID not found!\n");
+        return;
+    }
+
+    if (rides[rideIndex].availableSeats <= 0)
+    {
+        printf("\nSorry! This ride is already full (0 seats left).\n");
+        return;
+    }
+
+    // Show safety details before booking
+    showPreBookingInfo(rideIndex);
+
+    printf("Available Seats : %d\n", rides[rideIndex].availableSeats);
+    printf("Fare per Seat   : Rs. %.2f\n", rides[rideIndex].farePerSeat);
+    printf("\nHow many seats do you want to book? ");
+    scanf("%d", &seatsWanted);
+
+    if (seatsWanted <= 0 || seatsWanted > rides[rideIndex].availableSeats)
+    {
+        printf("\nInvalid seat count! You can book between 1 and %d seat(s).\n",
+               rides[rideIndex].availableSeats);
+        return;
+    }
+
+    float totalFare = seatsWanted * rides[rideIndex].farePerSeat;
+
+    printf("\n--- Booking Summary ---\n");
+    printf("Route             : %s -> %s\n",
+           areas[rides[rideIndex].pickupArea - 1],
+           areas[rides[rideIndex].destinationArea - 1]);
+    printf("Seats Requested   : %d\n", seatsWanted);
+    printf("Total Fare        : Rs. %.2f\n", totalFare);
+    printf("Emergency Contact : %s\n", users[userIndex].emergencyContact);
+
+    printf("\nConfirm booking? (1 = Yes, 0 = No): ");
+    scanf("%d", &confirm);
+
+    if (confirm != 1)
+    {
+        printf("\nBooking cancelled.\n");
+        return;
+    }
+
+    // Deduct seats and save booking
+    rides[rideIndex].availableSeats -= seatsWanted;
+
+    bookings[bookingCount].bookingID = bookingCount + 1;
+    bookings[bookingCount].rideID = targetRideID;
+    bookings[bookingCount].passengerID = userIndex;
+    bookings[bookingCount].seatsBooked = seatsWanted;
+    bookings[bookingCount].totalFare = totalFare;
+    bookings[bookingCount].status = 1;
+    bookingCount++;
+
+    saveBookings();
+
+    printf("\n====================================\n");
+    printf("        BOOKING CONFIRMED!\n");
+    printf("====================================\n");
+    printf("Booking ID        : %d\n", bookings[bookingCount - 1].bookingID);
+    printf("Passenger Name    : %s\n", users[userIndex].name);
+    printf("Emergency Contact : %s\n", users[userIndex].emergencyContact);
+    printf("Seats Booked      : %d\n", seatsWanted);
+    printf("Total Fare        : Rs. %.2f\n", totalFare);
+    printf("====================================\n");
+}
+
+// 7. Cancel booking and restore seats to the ride
+void cancelBooking(int userIndex)
+{
+    int targetBookingID;
+    int i;
+    int found = -1;
+
+    printf("\n========== CANCEL BOOKING ==========\n");
+    printf("Enter your Booking ID to cancel: ");
+    scanf("%d", &targetBookingID);
+
+    for (i = 0; i < bookingCount; i++)
+    {
+        if (bookings[i].bookingID == targetBookingID &&
+            bookings[i].passengerID == userIndex &&
+            bookings[i].status == 1)
+        {
+            found = i;
+            break;
+        }
+    }
+
+    if (found == -1)
+    {
+        printf("\nActive booking not found under your account!\n");
+        return;
+    }
+
+    bookings[found].status = 0;
+
+    // Return booked seats back to the ride
+    for (i = 0; i < rideCount; i++)
+    {
+        if (rides[i].rideID == bookings[found].rideID)
+        {
+            rides[i].availableSeats += bookings[found].seatsBooked;
+            break;
+        }
+    }
+
+    saveBookings();
+
+    printf("\nBooking #%d cancelled successfully! %d seat(s) returned to the ride.\n",
+           targetBookingID, bookings[found].seatsBooked);
+}
+
+// 8. View passenger's booking history
+void viewRideHistory(int userIndex)
+{
+    int i;
+    int found = 0;
+
+    printf("\n========== MY BOOKINGS & RIDE HISTORY ==========\n");
+
+    for (i = 0; i < bookingCount; i++)
+    {
+        if (bookings[i].passengerID == userIndex)
+        {
+            found = 1;
+            printf("\n----------------------------\n");
+            printf("Booking ID : %d\n", bookings[i].bookingID);
+            printf("Ride ID    : %d\n", bookings[i].rideID);
+            printf("Seats      : %d\n", bookings[i].seatsBooked);
+            printf("Total Fare : Rs. %.2f\n", bookings[i].totalFare);
+            printf("Status     : %s\n", bookings[i].status == 1 ? "Active" : "Cancelled");
+        }
+    }
+
+    if (found == 0)
+    {
+        printf("\nYou have no bookings yet.\n");
+    }
+
+    printf("\n================================================\n");
 }
